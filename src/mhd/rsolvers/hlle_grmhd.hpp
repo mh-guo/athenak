@@ -87,7 +87,7 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
     x3v = LeftEdgeX  (k-ks, indcs.nx3, x3min, x3max);
   }
   Real glower[4][4], gupper[4][4];
-  ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+  const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
   // Calculate 4-velocity in left state (contravariant compt)
   Real q = glower[ivx][ivx] * SQR(wl_ivx) + glower[ivy][ivy] * SQR(wl_ivy) +
@@ -96,8 +96,11 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
 
   Real alpha = std::sqrt(-1.0/gupper[0][0]);
   Real gamma = sqrt(1.0 + q);
+  const Real delta = ks_f*alpha*alpha/(1.+alpha);
   Real uul[4];
   uul[0] = gamma / alpha;
+  const Real binding_l = delta-alpha*q/(1.+gamma)
+      + glower[0][ivx]*wl_ivx + glower[0][ivy]*wl_ivy + glower[0][ivz]*wl_ivz;
   uul[ivx] = wl_ivx - alpha * gamma * gupper[0][ivx];
   uul[ivy] = wl_ivy - alpha * gamma * gupper[0][ivy];
   uul[ivz] = wl_ivz - alpha * gamma * gupper[0][ivz];
@@ -147,6 +150,8 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
   gamma = sqrt(1.0 + q);
   Real uur[4];
   uur[0] = gamma / alpha;
+  const Real binding_r = delta-alpha*q/(1.+gamma)
+      + glower[0][ivx]*wr_ivx + glower[0][ivy]*wr_ivy + glower[0][ivz]*wr_ivz;
   uur[ivx] = wr_ivx - alpha * gamma * gupper[0][ivx];
   uur[ivy] = wr_ivy - alpha * gamma * gupper[0][ivy];
   uur[ivz] = wr_ivz - alpha * gamma * gupper[0][ivz];
@@ -214,7 +219,11 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
   du.mx = (qa*ulr[ivx] - bur[0]*blr[ivx]) - (qb*ull[ivx] - bul[0]*bll[ivx]);
   du.my = (qa*ulr[ivy] - bur[0]*blr[ivy]) - (qb*ull[ivy] - bul[0]*bll[ivy]);
   du.mz = (qa*ulr[ivz] - bur[0]*blr[ivz]) - (qb*ull[ivz] - bul[0]*bll[ivz]);
-  du.e  = (qa*ulr[0] - bur[0]*blr[0] + ptot_r) - (qb*ull[0] - bul[0]*bll[0] + ptot_l);
+  // Build both the jump and flux directly in T^t_t + D.
+  const Real reduced_l = wl_idn*binding_l + (gamma_prime*wl_ipr+bsq_l)*ull[0];
+  const Real reduced_r = wr_idn*binding_r + (gamma_prime*wr_ipr+bsq_r)*ulr[0];
+  du.e = (reduced_r*uur[0] - bur[0]*blr[0] + ptot_r)
+       - (reduced_l*uul[0] - bul[0]*bll[0] + ptot_l);
   du.by = (bur[ivy]*uur[0] - bur[0]*uur[ivy]) - (bul[ivy]*uul[0] - bul[0]*uul[ivy]);
   du.bz = (bur[ivz]*uur[0] - bur[0]*uur[ivz]) - (bul[ivz]*uul[0] - bul[0]*uul[ivz]);
 
@@ -225,7 +234,7 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
   fl.mx = qa * ull[ivx] - bul[ivx] * bll[ivx] + ptot_l;
   fl.my = qa * ull[ivy] - bul[ivx] * bll[ivy];
   fl.mz = qa * ull[ivz] - bul[ivx] * bll[ivz];
-  fl.e  = qa * ull[0]   - bul[ivx] * bll[0];
+  fl.e = reduced_l*uul[ivx] - bul[ivx]*bll[0];
   fl.by = bul[ivy] * uul[ivx] - bul[ivx] * uul[ivy];
   fl.bz = bul[ivz] * uul[ivx] - bul[ivx] * uul[ivz];
 
@@ -236,7 +245,7 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
   fr.mx = qa * ulr[ivx] - bur[ivx] * blr[ivx] + ptot_r;
   fr.my = qa * ulr[ivy] - bur[ivx] * blr[ivy];
   fr.mz = qa * ulr[ivz] - bur[ivx] * blr[ivz];
-  fr.e  = qa * ulr[0]   - bur[ivx] * blr[0];
+  fr.e = reduced_r*uur[ivx] - bur[ivx]*blr[0];
   fr.by = bur[ivy] * uur[ivx] - bur[ivx] * uur[ivy];
   fr.bz = bur[ivz] * uur[ivx] - bur[ivx] * uur[ivz];
 
@@ -272,8 +281,7 @@ void HLLE_GR(const EOS_Data &eos, const RegionIndcs &indcs,
   ey(m,k,j,i) = -flux_interface->by;
   ez(m,k,j,i) =  flux_interface->bz;
 
-  // We evolve tau = T^t_t + D
-  flx(m,IEN,k,j,i) += flx(m,IDN,k,j,i);
+
 }
 } // namespace mhd
 #endif // MHD_RSOLVERS_HLLE_GRMHD_HPP_

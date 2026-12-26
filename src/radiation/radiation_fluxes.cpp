@@ -12,19 +12,56 @@
 #include "mesh/mesh.hpp"
 #include "coordinates/coordinates.hpp"
 #include "eos/eos.hpp"
+#include "hydro/hydro.hpp"
+#include "mhd/mhd.hpp"
 #include "geodesic-grid/geodesic_grid.hpp"
 #include "radiation.hpp"
+#include "implicit.hpp"
 #include "reconstruct/plm.hpp"
 #include "reconstruct/ppm.hpp"
 #include "reconstruct/wenoz.hpp"
 #include "reconstruct/teno.hpp"
 
 namespace radiation {
+namespace {
+// Flat-space optical-depth split, with stage-lagged matter on both sides.
+// The normal drift retains PLM states and the thick streaming center uses
+// the symmetric four-cell stencil from the prescribed-medium experiment.
+KOKKOS_INLINE_FUNCTION
+Real MaterialFlux(Real a, Real b, Real c, Real d, Real mu, Real dx, Real opacity,
+                  const DvceArray5D<Real> &w, const DualArray2D<Real>::t_dev &dir,
+                  int m, int n, int k, int j, int i, int axis) {
+  int l=i-(axis==1), h=j-(axis==2), g=k-(axis==3);
+  Real lft,rgt,scr;
+  PLM(a,b,c,lft,scr);
+  PLM(b,c,d,scr,rgt);
+  if (fabs(mu)<1.e-30) return 0.;
+  Real dl=1.,dr=1.;
+  for (int v=1;v<=3;++v) {
+    dl+=SQR(w(m,v,g,h,l));
+    dr+=SQR(w(m,v,k,j,i));
+  }
+  Real dop=1., normal=0.;
+  for (int v=1;v<=3;++v) {
+    Real vel=.5*(w(m,v,g,h,l)/sqrt(dl)+w(m,v,k,j,i)/sqrt(dr));
+    dop-=vel*dir(n,v);
+    if (v==axis) normal=vel;
+  }
+  Real t=10.*dx*opacity*(w(m,IDN,g,h,l)+w(m,IDN,k,j,i))*dop;
+  if (t<1.e-8) return mu*(mu>0. ? lft : rgt);
+  Real f=-expm1(-t*t), adv=f*normal;
+  Real u=sqrt(f)/t, v=sqrt(-expm1(-t*t*t*t))/t;
+  Real diff=(fabs(mu)*(u-v+2.*u*v)-(mu>0. ? adv : -adv)*(u-v))/(u+v)+fabs(adv);
+  Real avg=.5*(lft+rgt), center=(7.*(b+c)-(a+d))/12.;
+  return mu*avg+f*(mu-adv)*(center-avg)+.5*diff*(lft-rgt);
+}
+}  // namespace
 //----------------------------------------------------------------------------------------
 //! \fn  void Radiation::CalculateFluxes
 //! \brief Compute radiation fluxes
 
 TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
+  if (implicit && implicit->slab_step) return TaskStatus::complete;  // Slab owns the face currents.
   RegionIndcs &indcs = pmy_pack->pmesh->mb_indcs;
   int &is = indcs.is, &ie = indcs.ie;
   int &js = indcs.js, &je = indcs.je;
@@ -33,6 +70,15 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
   int nmb1 = pmy_pack->nmb_thispack - 1;
 
   const auto &recon_method_ = recon_method;
+  const auto hy = implicit ? implicit->hybrid : HybridTransport{};
+  const bool split = implicit && implicit->split;
+  DvceArray5D<Real> fluid;
+  Real extinction=0.;
+  if (split) {
+    fluid=is_mhd_enabled ? pmy_pack->pmhd->w0 : pmy_pack->phydro->w0;
+    extinction=kappa_a+kappa_s;
+  }
+  auto size=pmy_pack->pmb->mb_size.d_view;
 
   auto &i0_ = i0;
   auto &nh_c_ = nh_c;
@@ -45,6 +91,11 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
   auto &flx1 = iflx.x1f;
   par_for("rflux_x1",DevExeSpace(),0,nmb1,0,nang1,ks,ke,js,je,is,ie+1,
   KOKKOS_LAMBDA(int m, int n, int k, int j, int i) {
+    const Real loc = hy.enabled ? hy.location(size(m),i-is,j-js,k-ks,1) : 0.;
+    if (!hy.refresh && loc < hy.radius) {
+      flx1(m,n,k,j,i)=hy.CachedFlux(m,1,n,k,j,i);
+      return;
+    }
     // calculate n^1 (hence determining upwinding direction)
     Real n1 = t1d1(m,0,k,j,i)*nh_c_.d_view(n,0) + t1d1(m,1,k,j,i)*nh_c_.d_view(n,1)
             + t1d1(m,2,k,j,i)*nh_c_.d_view(n,2) + t1d1(m,3,k,j,i)*nh_c_.d_view(n,3);
@@ -94,7 +145,12 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
     }
 
     // compute x1flux
-    flx1(m,n,k,j,i) = n1*iiu;
+    flx1(m,n,k,j,i) = split ? MaterialFlux(iim2,iim1,iicc,iip1,n1,
+          size(m).dx1,extinction,fluid,nh_c_.d_view,m,n,k,j,i,1) : n1*iiu;
+    if (hy.enabled) {
+      hy.ApplyFace(flx1(m,n,k,j,i), size(m), 1, stage, m,n,k,j,i,
+                   loc,n1,iim1,iicc);
+    }
   });
 
   //--------------------------------------------------------------------------------------
@@ -105,6 +161,11 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
     auto &flx2 = iflx.x2f;
     par_for("rflux_x2",DevExeSpace(),0,nmb1,0,nang1,ks,ke,js,je+1,is,ie,
     KOKKOS_LAMBDA(int m, int n, int k, int j, int i) {
+      const Real loc = hy.enabled ? hy.location(size(m),i-is,j-js,k-ks,2) : 0.;
+      if (!hy.refresh && loc < hy.radius) {
+        flx2(m,n,k,j,i)=hy.CachedFlux(m,2,n,k,j,i);
+        return;
+      }
       // calculate n^2 (hence determining upwinding direction)
       Real n2 = t2d2(m,0,k,j,i)*nh_c_.d_view(n,0) + t2d2(m,1,k,j,i)*nh_c_.d_view(n,1)
               + t2d2(m,2,k,j,i)*nh_c_.d_view(n,2) + t2d2(m,3,k,j,i)*nh_c_.d_view(n,3);
@@ -154,7 +215,12 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
       }
 
       // compute x2flux
-      flx2(m,n,k,j,i) = n2*iiu;
+      flx2(m,n,k,j,i) = split ? MaterialFlux(iim2,iim1,iicc,iip1,n2,
+          size(m).dx2,extinction,fluid,nh_c_.d_view,m,n,k,j,i,2) : n2*iiu;
+      if (hy.enabled) {
+        hy.ApplyFace(flx2(m,n,k,j,i), size(m), 2, stage, m,n,k,j,i,
+                     loc,n2,iim1,iicc);
+      }
     });
   }
 
@@ -166,6 +232,11 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
     auto &flx3 = iflx.x3f;
     par_for("rflux_x3",DevExeSpace(),0,nmb1,0,nang1,ks,ke+1,js,je,is,ie,
     KOKKOS_LAMBDA(int m, int n, int k, int j, int i) {
+      const Real loc = hy.enabled ? hy.location(size(m),i-is,j-js,k-ks,3) : 0.;
+      if (!hy.refresh && loc < hy.radius) {
+        flx3(m,n,k,j,i)=hy.CachedFlux(m,3,n,k,j,i);
+        return;
+      }
       // calculate n^3 (hence determining upwinding direction)
       Real n3 = t3d3(m,0,k,j,i)*nh_c_.d_view(n,0) + t3d3(m,1,k,j,i)*nh_c_.d_view(n,1)
               + t3d3(m,2,k,j,i)*nh_c_.d_view(n,2) + t3d3(m,3,k,j,i)*nh_c_.d_view(n,3);
@@ -215,7 +286,12 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
       }
 
       // compute x3flux
-      flx3(m,n,k,j,i) = n3*iiu;
+      flx3(m,n,k,j,i) = split ? MaterialFlux(iim2,iim1,iicc,iip1,n3,
+          size(m).dx3,extinction,fluid,nh_c_.d_view,m,n,k,j,i,3) : n3*iiu;
+      if (hy.enabled) {
+        hy.ApplyFace(flx3(m,n,k,j,i), size(m), 3, stage, m,n,k,j,i,
+                     loc,n3,iim1,iicc);
+      }
     });
   }
 
@@ -241,9 +317,13 @@ TaskStatus Radiation::CalculateFluxes(Driver *pdriver, int stage) {
                          i0_(m,n,k,j,i)/tet_c_(m,0,0,k,j,i));
         divfa_(m,n,k,j,i) += (arcl.d_view(n,nb)*flx_edge/solid_angles_.d_view(n));
       }
+      if (hy.enabled && hy.radius>0. &&
+          hy.location(size(m),i-is,j-js,k-ks,0)<hy.radius)
+        hy.Freeze(divfa_(m,n,k,j,i), HybridTransport::AngularAxis, stage,m,n,k,j,i);
     });
   }
 
+  if (implicit) implicit->hybrid.refresh = false;
   return TaskStatus::complete;
 }
 

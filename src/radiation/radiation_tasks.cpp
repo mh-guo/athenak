@@ -23,6 +23,7 @@
 #include "hydro/hydro.hpp"
 #include "mhd/mhd.hpp"
 #include "radiation/radiation.hpp"
+#include "implicit.hpp"
 
 namespace radiation {
 //----------------------------------------------------------------------------------------
@@ -34,6 +35,17 @@ void Radiation::AssembleRadTasks(std::map<std::string, std::shared_ptr<TaskList>
   TaskID none(0);
   hydro::Hydro *phyd = pmy_pack->phydro;
   mhd::MHD *pmhd = pmy_pack->pmhd;
+
+  if (fixed_medium) {
+    id.rad_irecv = tl["before_stagen"]->AddTask(&Radiation::InitRecv, this, none);
+    id.copyu = tl["stagen"]->AddTask(&Radiation::CopyCons, this, none);
+    id.rad_rkupdt = tl["stagen"]->AddTask(&Radiation::FixedTransport, this, id.copyu);
+    id.rad_sendi = tl["stagen"]->AddTask(&Radiation::SendI, this, id.rad_rkupdt);
+    id.rad_recvi = tl["stagen"]->AddTask(&Radiation::RecvI, this, id.rad_sendi);
+    id.rad_csend = tl["after_stagen"]->AddTask(&Radiation::ClearSend, this, none);
+    id.rad_crecv = tl["after_stagen"]->AddTask(&Radiation::ClearRecv, this, id.rad_csend);
+    return;
+  }
 
   // construct task list depending on enabled physics modules and radiation parameters
   if (pmhd != nullptr && !(fixed_fluid)) {  // radiation magnetohydrodynamics
@@ -176,6 +188,7 @@ TaskStatus Radiation::InitRecv(Driver *pdrive, int stage) {
 //  \brief  copy u0 --> u1 in first stage
 
 TaskStatus Radiation::CopyCons(Driver *pdrive, int stage) {
+  if (implicit) implicit->hybrid.refresh = true;
   if (stage == 1) {
     // radiation
     Kokkos::deep_copy(DevExeSpace(), i1, i0);

@@ -42,6 +42,10 @@ Hydro::Hydro(MeshBlockPack *ppack, ParameterInput *pin) :
     fofc("fofc",1,1,1,1),
     utest("utest",1,1,1,1,1),
     pmy_pack(ppack) {
+  gr_dt = pin->GetOrAddBoolean("time","gr_dt",false);
+  gr_cfl = pin->GetOrAddReal("time","gr_cfl",1.);
+  if (!(gr_cfl>0 && gr_cfl<=1)) {std::exit(EXIT_FAILURE);}
+
   // Total number of MeshBlocks on this rank to be used in array dimensioning
   int nmb = std::max((ppack->nmb_thispack), (ppack->pmesh->nmb_maxperrank));
 

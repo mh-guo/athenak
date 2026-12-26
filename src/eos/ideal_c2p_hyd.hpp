@@ -230,12 +230,13 @@ void SingleC2P_IdealSRHyd(HydCons1D &u, const EOS_Data &eos, const Real s2, HydP
 KOKKOS_INLINE_FUNCTION
 void SingleP2C_IdealSRHyd(const HydPrim1D &w, const Real gam, HydCons1D &u) {
   // Calculate Lorentz factor
-  Real u0 = sqrt(1.0 + SQR(w.vx) + SQR(w.vy) + SQR(w.vz));
+  const Real q = SQR(w.vx) + SQR(w.vy) + SQR(w.vz);
+  Real u0 = sqrt(1.0 + q);
   Real wgas_u0 = (w.d + gam*w.e)*u0;
 
   // Set conserved quantities
   u.d  = w.d * u0;
-  u.e  = wgas_u0 * u0 - (gam-1.0)*w.e - u.d;  // In SR, evolve E - D
+  u.e  = u.d*q/(1.+u0) + w.e*(1.+gam*q);  // In SR, evolve E - D
   u.mx = wgas_u0 * w.vx;            // In SR, vx/y/z are 4-velocity
   u.my = wgas_u0 * w.vy;
   u.mz = wgas_u0 * w.vz;
@@ -250,23 +251,20 @@ void SingleP2C_IdealSRHyd(const HydPrim1D &w, const Real gam, HydCons1D &u) {
 
 KOKKOS_INLINE_FUNCTION
 void TransformToSRHyd(const HydCons1D &u, Real glower[][4], Real gupper[][4],
-                      Real &s2, HydCons1D &u_sr) {
+                      Real &s2, HydCons1D &u_sr,
+                          const Real ks_f = -1.) {
   // Need to multiply the conserved density by alpha, so that it
   // contains a lorentz factor
   Real alpha = sqrt(-1.0/gupper[0][0]);
   u_sr.d = u.d*alpha;
 
-  // We are evolving T^t_t, but the SR C2P algorithm is only consistent with
-  // alpha^2 T^{tt}.  Therefore compute T^{tt} = g^0\mu T^t_\mu
-  // We are also evolving T^t_t + D as conserved variable, so must convert to E
-  u_sr.e = gupper[0][0]*(u.e - u.d) +
-           gupper[0][1]*u.mx + gupper[0][2]*u.my + gupper[0][3]*u.mz;
-
-  // This is only true if sqrt{-g}=1!
-  u_sr.e *= (-1./gupper[0][0]);  // Multiply by alpha^2
-
-  // Subtract density for consistency with the rest of the algorithm
-  u_sr.e -= u_sr.d;
+  // Directly project the reduced energy to the normal observer.
+  // Preserve the weak-field term before rounding g^tt. Generic callers
+  // without a Kerr-Schild scalar retain the inverse metric expression.
+  const Real f = (ks_f >= 0.) ? ks_f : -(1.+gupper[0][0]);
+  const Real delta = f*alpha*alpha/(1.+alpha);
+  u_sr.e = -u.e + delta*u.d + alpha*alpha*(
+      gupper[0][1]*u.mx + gupper[0][2]*u.my + gupper[0][3]*u.mz);
 
   // Need to treat the conserved momenta. Also they lack an alpha
   // This is only true if sqrt{-g}=1!
@@ -304,7 +302,8 @@ void TransformToSRHyd(const HydCons1D &u, Real glower[][4], Real gupper[][4],
 
 KOKKOS_INLINE_FUNCTION
 void SingleP2C_IdealGRHyd(const Real glower[][4], const Real gupper[][4],
-                          const HydPrim1D &w, const Real &gam, HydCons1D &u) {
+                          const HydPrim1D &w, const Real &gam, HydCons1D &u,
+                          const Real ks_f = -1.) {
   // Calculate 4-velocity (exploiting symmetry of metric)
   Real q = glower[1][1]*w.vx*w.vx +2.0*glower[1][2]*w.vx*w.vy +2.0*glower[1][3]*w.vx*w.vz
          + glower[2][2]*w.vy*w.vy +2.0*glower[2][3]*w.vy*w.vz
@@ -325,7 +324,13 @@ void SingleP2C_IdealGRHyd(const Real glower[][4], const Real gupper[][4],
 
   // set conserved quantities
   u.d  = w.d * u0;
-  u.e  = wgas_u0 * u_0 + (gam-1.0)*w.e + u.d;  // evolve T^t_t + D
+  // Preserve the weak-field term before rounding g^tt. Generic callers
+  // without a Kerr-Schild scalar retain the inverse metric expression.
+  const Real f = (ks_f >= 0.) ? ks_f : -(1.+gupper[0][0]);
+  const Real delta = f*alpha*alpha/(1.+alpha);
+  const Real binding = delta - alpha*q/(1.+gamma)
+      + glower[0][1]*w.vx + glower[0][2]*w.vy + glower[0][3]*w.vz;
+  u.e = u.d*binding + gam*w.e*u0*u_0 + (gam-1.)*w.e;
   u.mx = wgas_u0 * u_1;
   u.my = wgas_u0 * u_2;
   u.mz = wgas_u0 * u_3;

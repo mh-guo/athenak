@@ -22,6 +22,8 @@
 #include "geodesic-grid/geodesic_grid.hpp"
 #include "units/units.hpp"
 #include "radiation/radiation.hpp"
+#include "fixed_projection.hpp"
+#include "implicit.hpp"
 
 namespace radiation {
 //----------------------------------------------------------------------------------------
@@ -151,6 +153,10 @@ Radiation::Radiation(MeshBlockPack *ppack, ParameterInput *pin) :
     Kokkos::realloc(coarse_i0,nmb,prgeo->nangles,nccells3,nccells2,nccells1);
   }
 
+  if (pin->DoesParameterExist("radiation", "fixed_transport")) {
+    ConfigureFixedTransport(pin);
+  }
+
   // allocate boundary buffers for conserved (cell-centered) variables
   pbval_i = new MeshBoundaryValuesCC(ppack, pin, false);
   pbval_i->InitializeBuffers(prgeo->nangles);
@@ -196,6 +202,10 @@ Radiation::Radiation(MeshBlockPack *ppack, ParameterInput *pin) :
     int ncells2 = (indcs.nx2 > 1)? (indcs.nx2 + 2*(indcs.ng)) : 1;
     int ncells3 = (indcs.nx3 > 1)? (indcs.nx3 + 2*(indcs.ng)) : 1;
     Kokkos::realloc(i1,      nmb,prgeo->nangles,ncells3,ncells2,ncells1);
+    int passes = pin->GetOrAddInteger("radiation","implicit_passes",0);
+    if (passes != 0) {
+      implicit = std::make_unique<ImplicitTransport>(*this, ppack, pin, passes);
+    }
     Kokkos::realloc(iflx.x1f,nmb,prgeo->nangles,ncells3,ncells2,ncells1);
     Kokkos::realloc(iflx.x2f,nmb,prgeo->nangles,ncells3,ncells2,ncells1);
     Kokkos::realloc(iflx.x3f,nmb,prgeo->nangles,ncells3,ncells2,ncells1);

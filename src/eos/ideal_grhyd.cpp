@@ -94,7 +94,7 @@ void IdealGRHydro::ConsToPrim(DvceArray5D<Real> &cons, DvceArray5D<Real> &prim,
     Real x3v = CellCenterX(k-ks, indcs.nx3, x3min, x3max);
 
     Real glower[4][4], gupper[4][4];
-    ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+    const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
     HydPrim1D w;
     bool dfloor_used=false, efloor_used=false;
@@ -123,7 +123,7 @@ void IdealGRHydro::ConsToPrim(DvceArray5D<Real> &cons, DvceArray5D<Real> &prim,
       // calculate SR conserved quantities
       HydCons1D u_sr;
       Real s2;
-      TransformToSRHyd(u,glower,gupper,s2,u_sr);
+      TransformToSRHyd(u,glower,gupper,s2,u_sr, ks_f);
 
       // call c2p function
       // (inline function in ideal_c2p_hyd.hpp file)
@@ -168,7 +168,7 @@ void IdealGRHydro::ConsToPrim(DvceArray5D<Real> &cons, DvceArray5D<Real> &prim,
 
       // reset conserved variables if floor, ceiling, failure, or excision encountered
       if (dfloor_used || efloor_used || vceiling_used || c2p_failure || excised) {
-        SingleP2C_IdealGRHyd(glower, gupper, w, eos.gamma, u);
+        SingleP2C_IdealGRHyd(glower, gupper, w, eos.gamma, u, ks_f);
         cons(m,IDN,k,j,i) = u.d;
         cons(m,IM1,k,j,i) = u.mx;
         cons(m,IM2,k,j,i) = u.my;
@@ -232,7 +232,7 @@ void IdealGRHydro::PrimToCons(const DvceArray5D<Real> &prim, DvceArray5D<Real> &
     Real x3v = CellCenterX(k-ks, indcs.nx3, x3min, x3max);
 
     Real glower[4][4], gupper[4][4];
-    ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+    const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
     // Load single state of primitive variables
     HydPrim1D w;
@@ -244,7 +244,7 @@ void IdealGRHydro::PrimToCons(const DvceArray5D<Real> &prim, DvceArray5D<Real> &
 
     // call p2c function
     HydCons1D u;
-    SingleP2C_IdealGRHyd(glower, gupper, w, gamma, u);
+    SingleP2C_IdealGRHyd(glower, gupper, w, gamma, u, ks_f);
 
     // Set conserved quantities
     cons(m,IDN,k,j,i) = u.d;

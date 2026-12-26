@@ -21,6 +21,7 @@
 #include "geodesic-grid/geodesic_grid.hpp"
 #include "driver/driver.hpp"
 #include "radiation.hpp"
+#include "implicit.hpp"
 #include "radiation_tetrad.hpp"
 
 namespace radiation {
@@ -105,6 +106,7 @@ TaskStatus Radiation::NewTimeStep(Driver *pdriver, int stage) {
   if (pmy_pack->pmesh->multi_d) { dtnew = std::min(dtnew, dt2); }
   if (pmy_pack->pmesh->three_d) { dtnew = std::min(dtnew, dt3); }
   if (angular_fluxes_) { dtnew = std::min(dtnew, dta); }
+  if (implicit) dtnew *= implicit->cfl_factor;
 
   return TaskStatus::complete;
 }

@@ -88,6 +88,8 @@ namespace mhd {
 class MHD {
  public:
   MHD(MeshBlockPack *ppack, ParameterInput *pin);
+  bool gr_dt = false;
+  Real gr_cfl = 1.;
   ~MHD();
 
   // data

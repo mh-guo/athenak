@@ -1,0 +1,67 @@
+# Rotating Schwarzschild inflow with grey radiation on a shared timestep.
+# Configure with -DPROBLEM=radiation/implicit and run in a fresh directory.
+# The test writes angles and field.<rank> in the working directory.
+<time>
+evolution = dynamic
+integrator = rk2
+cfl_number = 0.125
+nlim = 100000
+tlim = 4.0
+ndiag = 1
+<coord>
+general_rel = true
+minkowski = false
+a = 0
+excise = true
+dexcise = 1.e-6
+pexcise = 1.e-8
+<mesh>
+nghost = 2
+nx1 = 16
+x1min = -8
+x1max = 8
+ix1_bc = user
+ox1_bc = user
+nx2 = 16
+x2min = -8
+x2max = 8
+ix2_bc = user
+ox2_bc = user
+nx3 = 16
+x3min = -8
+x3max = 8
+ix3_bc = user
+ox3_bc = user
+<meshblock>
+nx1 = 16
+nx2 = 16
+nx3 = 16
+<hydro>
+eos = ideal
+gamma = 1.3333333333333333
+reconstruct = plm
+rsolver = hlle
+<radiation>
+nlevel = 1
+angular_fluxes = true
+reconstruct = plm
+
+# One global clock. The angular reference uses six passes and vet = false.
+implicit_passes = 2
+implicit_audit = true
+hybrid_transport = true
+hybrid_radius = 4
+hybrid_eta = -1.0
+arad = 153.60000000000002
+kappa_a = 0.1
+kappa_s = 0.4
+kappa_p = 0
+vet = true
+vet_refresh = 1
+vet_tol = 1e-06
+vet_limit = 120
+<problem>
+# Schwarzschild inflow with prescribed equatorial covariant u_phi.
+packet = 6
+sonic_radius = 6
+equatorial_uphi = 1.5

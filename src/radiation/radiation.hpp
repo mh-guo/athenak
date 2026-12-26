@@ -23,6 +23,7 @@ class Coordinates;
 class SourceTerms;
 class GeodesicGrid;
 class Driver;
+class Mesh;
 
 //----------------------------------------------------------------------------------------
 //! \struct RadiationTaskIDs
@@ -93,6 +94,10 @@ class Radiation {
   bool is_hydro_enabled;
   bool is_mhd_enabled;
   bool are_units_enabled;
+
+  // Alternative transport workspaces exist only when selected in the input.
+  std::unique_ptr<struct FixedMedium> fixed_medium;
+  std::unique_ptr<class ImplicitTransport> implicit;
 
   // Radiation coupling term parameters
   bool rad_source;          // flag to enable/disable radiation source term
@@ -168,6 +173,9 @@ class Radiation {
   TaskStatus ClearRecv(Driver *d, int stage);
 
  private:
+  void ConfigureFixedTransport(ParameterInput *pin);
+  TaskStatus FixedTransport(Driver *d, int stage);
+
   MeshBlockPack* pmy_pack;  // ptr to MeshBlockPack containing this Radiation
 };
 

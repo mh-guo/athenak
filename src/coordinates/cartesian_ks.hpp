@@ -19,12 +19,12 @@
 // #define SMALL_NUMBER 1.0e-5
 
 //----------------------------------------------------------------------------------------
-//! \fn void ComputeMetricAndInverse
+//! \fn Real ComputeMetricAndKSFactor
 //! \brief computes 10 covariant and contravariant components of metric in
-//!  Cartesian Kerr-Schild coordinates
+//!  Cartesian Kerr-Schild coordinates. Return f before rounding g^tt = -1 - f.
 
 KOKKOS_INLINE_FUNCTION
-void ComputeMetricAndInverse(Real x, Real y, Real z, bool minkowski, Real a,
+Real ComputeMetricAndKSFactor(Real x, Real y, Real z, bool minkowski, Real a,
                              Real glower[][4], Real gupper[][4]) {
   // NOTE(@pdmullen): The following commented out floor on z dealt with the metric
   // singularity encountered for small z near the horizon (e.g., see g_00). However, this
@@ -95,7 +95,13 @@ void ComputeMetricAndInverse(Real x, Real y, Real z, bool minkowski, Real a,
   gupper[3][2] = gupper[2][3];
   gupper[3][3] = -f * l_upper[3]*l_upper[3] + 1.0;
 
-  return;
+  return f;
+}
+
+KOKKOS_INLINE_FUNCTION
+void ComputeMetricAndInverse(Real x, Real y, Real z, bool minkowski, Real a,
+                             Real glower[][4], Real gupper[][4]) {
+  ComputeMetricAndKSFactor(x, y, z, minkowski, a, glower, gupper);
 }
 
 //----------------------------------------------------------------------------------------

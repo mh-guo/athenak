@@ -116,11 +116,11 @@ void MeshBoundaryValuesCC::ConsToPrimCoarseBndry(const DvceArray5D<Real> &cons,
           Real x3v = CellCenterX(k-indcs.cks, indcs.cnx3, x3min, x3max);
 
           Real glower[4][4], gupper[4][4];
-          ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+          const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
           HydCons1D u_sr;
           Real s2;
-          TransformToSRHyd(u,glower,gupper,s2,u_sr);
+          TransformToSRHyd(u,glower,gupper,s2,u_sr, ks_f);
           bool c2p_failure=false;
           int iter_used=0;
           SingleC2P_IdealSRHyd(u_sr, eos, s2, w,
@@ -267,8 +267,8 @@ void MeshBoundaryValuesCC::PrimToConsFineBndry(const DvceArray5D<Real> &prim,
           Real x3v = CellCenterX(k-indcs.ks, indcs.nx3, x3min, x3max);
 
           Real glower[4][4], gupper[4][4];
-          ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
-          SingleP2C_IdealGRHyd(glower, gupper, w, gamma, u);
+          const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
+          SingleP2C_IdealGRHyd(glower, gupper, w, gamma, u, ks_f);
         } else if (is_sr) {
           SingleP2C_IdealSRHyd(w, gamma, u);
         } else {
@@ -388,11 +388,11 @@ void MeshBoundaryValuesCC::ConsToPrimCoarseBndry(const DvceArray5D<Real> &cons,
           Real x3v = CellCenterX(k-indcs.cks, indcs.cnx3, x3min, x3max);
 
           Real glower[4][4], gupper[4][4];
-          ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+          const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
           MHDCons1D u_sr;
           Real s2,b2,rpar;
-          TransformToSRMHD(u,glower,gupper,s2,b2,rpar,u_sr);
+          TransformToSRMHD(u,glower,gupper,s2,b2,rpar,u_sr, ks_f);
           bool c2p_failure=false;
           int iter_used=0;
           SingleC2P_IdealSRMHD(u_sr, eos, s2, b2, rpar, w,
@@ -546,8 +546,8 @@ void MeshBoundaryValuesCC::PrimToConsFineBndry(const DvceArray5D<Real> &prim,
           Real x3v = CellCenterX(k-indcs.ks, indcs.nx3, x3min, x3max);
 
           Real glower[4][4], gupper[4][4];
-          ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
-          SingleP2C_IdealGRMHD(glower, gupper, w, gamma, u);
+          const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
+          SingleP2C_IdealGRMHD(glower, gupper, w, gamma, u, ks_f);
         } else if (is_sr) {
           SingleP2C_IdealSRMHD(w, gamma, u);
         } else {

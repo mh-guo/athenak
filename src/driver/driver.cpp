@@ -291,6 +291,16 @@ Driver::Driver(ParameterInput *pin, Mesh *pmesh, Real wtlim, Kokkos::Timer* ptim
       exit(EXIT_FAILURE);
     }
 
+    if (pmesh->pmb_pack->prad && pmesh->pmb_pack->prad->implicit) {
+      // Explicit part of ARS(2,2,2). The gas source correction is applied
+      // after the flux update, at the start of the second implicit solve.
+      const Real g = 1.-1./sqrt(2.);
+      const Real delta = 1.-.5/g;
+      beta[0] = g;
+      gam0[1] = delta/g;
+      gam1[1] = 1.-gam0[1];
+      beta[1] = 1.-delta;
+    }
     ValidateSTSConfiguration(pmesh);
   }
 }

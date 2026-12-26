@@ -221,6 +221,9 @@ void ProblemGenerator::ShockTube(ParameterInput *pin, const bool restart) {
     auto &bcc0 = pmbp->pmhd->bcc0;
     auto &nscal = pmbp->pmhd->nscalars;
     auto shk_dir_ = shk_dir;
+    const int mode = pin->GetOrAddInteger("problem","mr_wave",0);
+    const Real speed = pin->GetOrAddReal("problem","speed",0);
+    const bool rel = pmbp->pcoord->is_special_relativistic || pmbp->pcoord->is_general_relativistic;
     par_for("pgen_shock1", DevExeSpace(),0,(pmbp->nmb_thispack-1),ks,ke,js,je,is,ie,
     KOKKOS_LAMBDA(int m,int k, int j, int i) {
       Real x,bxl,byl,bzl,bxr,byr,bzr;
@@ -284,6 +287,16 @@ void ProblemGenerator::ShockTube(ParameterInput *pin, const bool restart) {
         bcc0(m,IBX,k,j,i) = bxr;
         bcc0(m,IBY,k,j,i) = byr;
         bcc0(m,IBZ,k,j,i) = bzr;
+      }
+      if (mode > 0) {
+        const Real a = 1.e-4*sin(6.283185307179586*x);
+        const Real v = speed*a;
+        const Real by = mode==2 ? -a*wl.bx : wl.by*(1+a);
+        w0(m,IDN,k,j,i) = 1+(mode==2?0:a);
+        w0(m,mode==2?IVY:IVX,k,j,i) = rel ? v/sqrt(1-v*v) : v;
+        w0(m,IEN,k,j,i) = wl.e*(1+(mode==2?0:(5./3.)*a));
+        b0.x2f(m,k,j,i) = b0.x2f(m,k,j+1,i) = by;
+        bcc0(m,IBY,k,j,i) = by;
       }
     });
     // Convert primitives to conserved

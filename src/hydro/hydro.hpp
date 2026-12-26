@@ -68,6 +68,8 @@ namespace hydro {
 class Hydro {
  public:
   Hydro(MeshBlockPack *ppack, ParameterInput *pin);
+  bool gr_dt = false;
+  Real gr_cfl = 1.;
   ~Hydro();
 
   // data

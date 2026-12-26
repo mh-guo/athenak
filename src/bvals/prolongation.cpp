@@ -469,7 +469,7 @@ void MeshBoundaryValuesCC::FillCoarseInBndryCC(DvceArray5D<Real> &a,
 //! Code here is based on MeshRefinement::ProlongateCellCenteredValues() in C++ version
 
 void MeshBoundaryValuesCC::ProlongateCC(DvceArray5D<Real> &a, DvceArray5D<Real> &ca,
-    bool is_z4c) {
+    bool is_z4c, bool constant) {
   // create local references for variables in kernel
   int nmb = pmy_pack->nmb_thispack;
   int nnghbr = pmy_pack->pmb->nnghbr;
@@ -527,7 +527,13 @@ void MeshBoundaryValuesCC::ProlongateCC(DvceArray5D<Real> &a, DvceArray5D<Real> 
         int fj = (j - indcs.cjs)*2 + indcs.js;
         int fk = (k - indcs.cks)*2 + indcs.ks;
         // call inlined prolongation operator for CC variables
-        if (!is_z4c) {
+        if (constant) {
+          // Linear extension for matrix-vector products. Physical states
+          // retain the usual slope-limited prolongation.
+          for (int z=0;z<=static_cast<int>(three_d);++z)
+            for (int y=0;y<=static_cast<int>(multi_d);++y)
+              for (int x=0;x<2;++x) a(m,v,fk+z,fj+y,fi+x)=ca(m,v,k,j,i);
+        } else if (!is_z4c) {
           ProlongCC(m,v,k,j,i,fk,fj,fi,multi_d,three_d,ca,a);
         } else {
           switch (indcs.ng) {

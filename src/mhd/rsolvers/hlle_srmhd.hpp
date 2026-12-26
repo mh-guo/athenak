@@ -101,7 +101,10 @@ void HLLE_SR(const EOS_Data &eos,
   Real wtot_l = wgas_l + b_sq_l;
   Real ptot_l = pgas_l + 0.5*b_sq_l;
   consl.d  = rho_l * u_l[0];
-  consl.e  = wtot_l * u_l[0] * u_l[0] - b_l[0] * b_l[0] - ptot_l;
+  // E-D before the HLLE jump and flux combination.
+  const Real wm1_l = (SQR(ux_l)+SQR(uy_l)+SQR(uz_l))/(1.+u_l[0]);
+  const Real reduced_l = rho_l*wm1_l + (gamma_prime*pgas_l+b_sq_l)*u_l[0];
+  consl.e = reduced_l*u_l[0] - b_l[0]*b_l[0] - ptot_l;
   consl.mx = wtot_l * u_l[1] * u_l[0] - b_l[1] * b_l[0];
   consl.my = wtot_l * u_l[2] * u_l[0] - b_l[2] * b_l[0];
   consl.mz = wtot_l * u_l[3] * u_l[0] - b_l[3] * b_l[0];
@@ -111,7 +114,7 @@ void HLLE_SR(const EOS_Data &eos,
   // Calculate fluxes in L region (MUB 15)
   MHDCons1D fl;
   fl.d  = rho_l * u_l[1];
-  fl.e  = wtot_l * u_l[0] * u_l[1] - b_l[0] * b_l[1];
+  fl.e = reduced_l*u_l[1] - b_l[0]*b_l[1];
   fl.mx = wtot_l * u_l[1] * u_l[1] - b_l[1] * b_l[1] + ptot_l;
   fl.my = wtot_l * u_l[2] * u_l[1] - b_l[2] * b_l[1];
   fl.mz = wtot_l * u_l[3] * u_l[1] - b_l[3] * b_l[1];
@@ -124,7 +127,10 @@ void HLLE_SR(const EOS_Data &eos,
   Real wtot_r = wgas_r + b_sq_r;
   Real ptot_r = pgas_r + 0.5*b_sq_r;
   consr.d  = rho_r * u_r[0];
-  consr.e  = wtot_r * u_r[0] * u_r[0] - b_r[0] * b_r[0] - ptot_r;
+  // E-D before the HLLE jump and flux combination.
+  const Real wm1_r = (SQR(ux_r)+SQR(uy_r)+SQR(uz_r))/(1.+u_r[0]);
+  const Real reduced_r = rho_r*wm1_r + (gamma_prime*pgas_r+b_sq_r)*u_r[0];
+  consr.e = reduced_r*u_r[0] - b_r[0]*b_r[0] - ptot_r;
   consr.mx = wtot_r * u_r[1] * u_r[0] - b_r[1] * b_r[0];
   consr.my = wtot_r * u_r[2] * u_r[0] - b_r[2] * b_r[0];
   consr.mz = wtot_r * u_r[3] * u_r[0] - b_r[3] * b_r[0];
@@ -134,7 +140,7 @@ void HLLE_SR(const EOS_Data &eos,
   // Calculate fluxes in R region (MUB 15)
   MHDCons1D fr;
   fr.d  = rho_r * u_r[1];
-  fr.e  = wtot_r * u_r[0] * u_r[1] - b_r[0] * b_r[1];
+  fr.e = reduced_r*u_r[1] - b_r[0]*b_r[1];
   fr.mx = wtot_r * u_r[1] * u_r[1] - b_r[1] * b_r[1] + ptot_r;
   fr.my = wtot_r * u_r[2] * u_r[1] - b_r[2] * b_r[1];
   fr.mz = wtot_r * u_r[3] * u_r[1] - b_r[3] * b_r[1];
@@ -173,8 +179,7 @@ void HLLE_SR(const EOS_Data &eos,
   ey(m,k,j,i) = -flux_interface->by;
   ez(m,k,j,i) =  flux_interface->bz;
 
-  // We evolve tau = E - D
-  flx(m,IEN,k,j,i) -= flx(m,IDN,k,j,i);
+
 }
 } // namespace mhd
 #endif // MHD_RSOLVERS_HLLE_SRMHD_HPP_

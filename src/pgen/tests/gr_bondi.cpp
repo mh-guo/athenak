@@ -26,6 +26,7 @@
 #include "coordinates/cartesian_ks.hpp"
 #include "coordinates/cell_locations.hpp"
 #include "eos/eos.hpp"
+#include "eos/ideal_c2p_mhd.hpp"
 #include "hydro/hydro.hpp"
 #include "mhd/mhd.hpp"
 #include "dyn_grmhd/dyn_grmhd.hpp"
@@ -87,6 +88,54 @@ void BondiErrors(ParameterInput *pin, Mesh *pm);
 //  Compile with '-D PROBLEM=gr_bondi' to enroll as user-specific problem generator
 //    reference: Hawley, Smarr, & Wilson 1984, ApJ 277 296 (HSW)
 
+#include "michel_state.hpp"
+
+static void FillMichel(Mesh *pm, bool ghosts) {
+  auto pack = pm->pmb_pack;
+  auto idx = pm->mb_indcs;
+  auto size = pack->pmb->mb_size;
+  auto bc = pack->pmb->mb_bcs;
+  auto coord = pack->pcoord->coord_data;
+  auto prim = pack->pmhd->w0;
+  auto cons = pack->pmhd->u0;
+  const Real rc = bondi.r_crit;
+  const int ng = idx.ng;
+  par_for("michel",DevExeSpace(),0,pack->nmb_thispack-1,0,idx.ke+ng,
+          0,idx.je+ng,0,idx.ie+ng,
+  KOKKOS_LAMBDA(int m,int k,int j,int i) {
+    if (ghosts && !(
+        (i<idx.is && bc.d_view(m,BoundaryFace::inner_x1)==BoundaryFlag::user) ||
+        (i>idx.ie && bc.d_view(m,BoundaryFace::outer_x1)==BoundaryFlag::user) ||
+        (j<idx.js && bc.d_view(m,BoundaryFace::inner_x2)==BoundaryFlag::user) ||
+        (j>idx.je && bc.d_view(m,BoundaryFace::outer_x2)==BoundaryFlag::user) ||
+        (k<idx.ks && bc.d_view(m,BoundaryFace::inner_x3)==BoundaryFlag::user) ||
+        (k>idx.ke && bc.d_view(m,BoundaryFace::outer_x3)==BoundaryFlag::user))) return;
+    auto &s = size.d_view(m);
+    Real x = CellCenterX(i-idx.is,idx.nx1,s.x1min,s.x1max);
+    Real y = CellCenterX(j-idx.js,idx.nx2,s.x2min,s.x2max);
+    Real z = CellCenterX(k-idx.ks,idx.nx3,s.x3min,s.x3max);
+    auto w = MichelState(x,y,z,rc,coord.dexcise,coord.pexcise);
+    Real gl[4][4], gu[4][4];
+    const Real f = ComputeMetricAndKSFactor(x,y,z,false,0.,gl,gu);
+    HydCons1D u;
+    SingleP2C_IdealGRMHD(gl,gu,w,4./3.,u,f);
+    prim(m,IDN,k,j,i)=w.d;
+    prim(m,IVX,k,j,i)=w.vx;
+    prim(m,IVY,k,j,i)=w.vy;
+    prim(m,IVZ,k,j,i)=w.vz;
+    prim(m,IEN,k,j,i)=w.e;
+    cons(m,IDN,k,j,i)=u.d;
+    cons(m,IM1,k,j,i)=u.mx;
+    cons(m,IM2,k,j,i)=u.my;
+    cons(m,IM3,k,j,i)=u.mz;
+    cons(m,IEN,k,j,i)=u.e;
+  });
+}
+
+static void MichelBoundary(Mesh *pm) {
+  FillMichel(pm,true);
+}
+
 void ProblemGenerator::BondiAccretion(ParameterInput *pin, const bool restart) {
   MeshBlockPack *pmbp = pmy_mesh_->pmb_pack;
 
@@ -98,6 +147,27 @@ void ProblemGenerator::BondiAccretion(ParameterInput *pin, const bool restart) {
                 << std::endl;
       exit(EXIT_FAILURE);
     }
+  }
+
+  if (pmbp->pmhd != nullptr && pmbp->pdyngr == nullptr) {
+    auto mhd = pmbp->pmhd;
+    const auto &c = pmbp->pcoord->coord_data;
+    bondi.r_crit = pin->GetReal("problem","r_crit");
+    if (c.is_minkowski || c.bh_spin != 0. || bondi.r_crit < 8. ||
+        !pmy_mesh_->three_d || mhd->nscalars != 0 ||
+        fabs(mhd->peos->eos_data.gamma-4./3.) > 1.e-12) {
+      std::cerr << "Fixed GRMHD Michel requires 3D Schwarzschild, gamma=4/3, "
+                << "rc >= 8 and no passive scalars" << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+    user_bcs_func = MichelBoundary;
+    if (restart) return;
+    Kokkos::deep_copy(mhd->b0.x1f,0.);
+    Kokkos::deep_copy(mhd->b0.x2f,0.);
+    Kokkos::deep_copy(mhd->b0.x3f,0.);
+    Kokkos::deep_copy(mhd->bcc0,0.);
+    FillMichel(pmy_mesh_,false);
+    return;
   }
 
   // set user-defined BCs and error function pointers
@@ -122,8 +192,8 @@ void ProblemGenerator::BondiAccretion(ParameterInput *pin, const bool restart) {
   }
 
   // Parameters
-  bondi.temp_min = 1.0e-10; // lesser temperature root must be greater than this
-  bondi.temp_max = 1.0e1;   // greater temperature root must be less than this
+  bondi.temp_min = 1.0e-4/bondi.r_crit; // lesser temperature root must be greater than this
+  bondi.temp_max = 10./bondi.r_crit;   // greater temperature root must be less than this
 
   // Get spin of black hole
   bondi.spin = pmbp->pcoord->coord_data.bh_spin;
@@ -461,8 +531,8 @@ KOKKOS_INLINE_FUNCTION
 static Real TemperatureBisect(struct bondi_pgen pgen, Real r, Real t_min, Real t_max) {
   // Parameters
   const int max_iterations = 40;
-  const Real tol_residual = 1.0e-12;
-  const Real tol_temperature = 1.0e-12;
+  const Real tol_residual = 1.0e-14/pgen.r_crit;
+  const Real tol_temperature = 1.0e-14/pgen.r_crit;
 
   // Find initial residuals
   Real res_min = TemperatureResidual(pgen, t_min, r);
@@ -511,9 +581,10 @@ static Real TemperatureBisect(struct bondi_pgen pgen, Real r, Real t_min, Real t
 
 KOKKOS_INLINE_FUNCTION
 static Real TemperatureResidual(struct bondi_pgen pgen, Real t, Real r) {
-  return SQR(1.0 + (pgen.n_adi+1.0) * t)
-      * (1.0 - 2.0/r + SQR(pgen.c1)
-         / (SQR(SQR(r)) * pow(t, 2.0*pgen.n_adi))) - pgen.c2;
+  const Real rc=pgen.r_crit, n=pgen.n_adi;
+  const Real h=(n+1)*t, hc=n/(2*rc-(n+3));
+  const Real u=pgen.c1/(r*r*pow(t,n));
+  return h*(2+h)+SQR(1+h)*(u*u-2/r) - (hc*(2+hc)-1.5/rc*SQR(1+hc));
 }
 
 } // namespace

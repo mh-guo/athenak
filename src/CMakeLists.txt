@@ -169,6 +169,12 @@ add_executable(
         pgen/unit_tests/gauss_legendre.cpp
 
         radiation/radiation.cpp
+        radiation/radiation_fixed.cpp
+        radiation/implicit_config.cpp
+        radiation/implicit_material.cpp
+        radiation/implicit_projection.cpp
+        radiation/radiation_implicit.cpp
+        radiation/vet.cpp
         radiation/radiation_fluxes.cpp
         radiation/radiation_newdt.cpp
         radiation/radiation_source.cpp

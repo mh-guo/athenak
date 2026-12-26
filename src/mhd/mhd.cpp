@@ -67,6 +67,10 @@ MHD::MHD(MeshBlockPack *ppack, ParameterInput *pin) :
     e1_cc("e1_cc",1,1,1,1),
     e2_cc("e2_cc",1,1,1,1),
     e3_cc("e3_cc",1,1,1,1) {
+  gr_dt = pin->GetOrAddBoolean("time","gr_dt",false);
+  gr_cfl = pin->GetOrAddReal("time","gr_cfl",1.);
+  if (!(gr_cfl>0 && gr_cfl<=1)) {std::exit(EXIT_FAILURE);}
+
   // Total number of MeshBlocks on this rank to be used in array dimensioning
   int nmb = std::max((ppack->nmb_thispack), (ppack->pmesh->nmb_maxperrank));
 

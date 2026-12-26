@@ -82,8 +82,10 @@ void HLLE_SR(const EOS_Data &eos,
   HydCons1D du;
   Real qa = wgas_r*u0r;
   Real qb = wgas_l*u0l;
-  Real er = qa*u0r - wr_ipr;
-  Real el = qb*u0l - wl_ipr;
+  const Real reduced_r = wr_idn*u2r/(1.+u0r) + gamma_prime*wr_ipr*u0r;
+  Real er = reduced_r*u0r - wr_ipr;
+  const Real reduced_l = wl_idn*u2l/(1.+u0l) + gamma_prime*wl_ipr*u0l;
+  Real el = reduced_l*u0l - wl_ipr;
 
   du.d  = wr_idn*u0r - wl_idn*u0l;
   du.mx = wr_ivx*qa  - wl_ivx*qb;
@@ -98,7 +100,7 @@ void HLLE_SR(const EOS_Data &eos,
   fl.mx = qa * wl_ivx + wl_ipr;
   fl.my = qa * wl_ivy;
   fl.mz = qa * wl_ivz;
-  fl.e  = qa * u0l;
+  fl.e  = reduced_l*wl_ivx;
 
   // Calculate fluxes in R region (MB 2,3)
   qa = wgas_r * wr_ivx;
@@ -106,7 +108,7 @@ void HLLE_SR(const EOS_Data &eos,
   fr.mx = qa * wr_ivx + wr_ipr;
   fr.my = qa * wr_ivy;
   fr.mz = qa * wr_ivz;
-  fr.e  = qa * u0r;
+  fr.e  = reduced_r*wr_ivx;
 
   // Calculate fluxes in HLL region (MB 11)
   HydCons1D flux_hll;
@@ -135,8 +137,6 @@ void HLLE_SR(const EOS_Data &eos,
   flx(m,ivz,k,j,i) = flux_interface->mz;
   flx(m,IEN,k,j,i) = flux_interface->e;
 
-  // We evolve tau = E - D
-  flx(m,IEN,k,j,i) -= flx(m,IDN,k,j,i);
 }
 } // namespace hydro
 #endif // HYDRO_RSOLVERS_HLLE_SRHYD_HPP_

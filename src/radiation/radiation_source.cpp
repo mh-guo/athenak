@@ -17,6 +17,7 @@
 #include "mhd/mhd.hpp"
 #include "units/units.hpp"
 #include "radiation.hpp"
+#include "implicit.hpp"
 
 #include "radiation/radiation_tetrad.hpp"
 #include "radiation/radiation_opacities.hpp"
@@ -32,6 +33,7 @@ bool FourthPolyRoot(const Real coef4, const Real tconst, Real &root);
 //! gr_rad branch, radiation/coupling/emission.cpp commit be7f84565b.
 
 TaskStatus Radiation::RadFluidCoupling(Driver *pdriver, int stage) {
+  if (implicit) return implicit->Advance(pdriver, stage);
   // Return if radiation source term disabled
   if (!(rad_source)) {
     return TaskStatus::complete;

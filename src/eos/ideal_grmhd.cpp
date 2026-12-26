@@ -107,7 +107,7 @@ void IdealGRMHD::ConsToPrim(DvceArray5D<Real> &cons, const DvceFaceFld4D<Real> &
     Real x3v = CellCenterX(k-ks, indcs.nx3, x3min, x3max);
 
     Real glower[4][4], gupper[4][4];
-    ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+    const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
     HydPrim1D w;
     bool dfloor_used=false, efloor_used=false;
@@ -136,7 +136,7 @@ void IdealGRMHD::ConsToPrim(DvceArray5D<Real> &cons, const DvceFaceFld4D<Real> &
       // calculate SR conserved quantities
       MHDCons1D u_sr;
       Real s2, b2, rpar;
-      TransformToSRMHD(u,glower,gupper,s2,b2,rpar,u_sr);
+      TransformToSRMHD(u,glower,gupper,s2,b2,rpar,u_sr, ks_f);
 
       // call c2p function
       // (inline function in ideal_c2p_mhd.hpp file)
@@ -197,7 +197,7 @@ void IdealGRMHD::ConsToPrim(DvceArray5D<Real> &cons, const DvceFaceFld4D<Real> &
         w_in.bz = u.bz;
 
         HydCons1D u_out;
-        SingleP2C_IdealGRMHD(glower, gupper, w_in, eos.gamma, u_out);
+        SingleP2C_IdealGRMHD(glower, gupper, w_in, eos.gamma, u_out, ks_f);
         cons(m,IDN,k,j,i) = u_out.d;
         cons(m,IM1,k,j,i) = u_out.mx;
         cons(m,IM2,k,j,i) = u_out.my;
@@ -262,7 +262,7 @@ void IdealGRMHD::PrimToCons(const DvceArray5D<Real> &prim, const DvceArray5D<Rea
     Real x3v = CellCenterX(k-ks, indcs.nx3, x3min, x3max);
 
     Real glower[4][4], gupper[4][4];
-    ComputeMetricAndInverse(x1v, x2v, x3v, flat, spin, glower, gupper);
+    const Real ks_f = ComputeMetricAndKSFactor(x1v, x2v, x3v, flat, spin, glower, gupper);
 
     // Load single state of primitive variables
     MHDPrim1D w;
@@ -279,7 +279,7 @@ void IdealGRMHD::PrimToCons(const DvceArray5D<Real> &prim, const DvceArray5D<Rea
 
     // call p2c function
     HydCons1D u;
-    SingleP2C_IdealGRMHD(glower, gupper, w, gamma, u);
+    SingleP2C_IdealGRMHD(glower, gupper, w, gamma, u, ks_f);
 
     // store conserved quantities in 3D array
     cons(m,IDN,k,j,i) = u.d;
